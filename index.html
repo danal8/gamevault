@@ -373,7 +373,8 @@
   <div class="sort-wrap">
     <span class="sort-label-static">SORT:</span>
     <select id="sortSelect" class="sort-select">
-      <option value="popular">Δημοφιλή</option>
+      <option value="trending">Δημοφιλή τώρα</option>
+      <option value="popular">Περισσότερες αξιολογήσεις</option>
       <option value="rating">Rating</option>
       <option value="newest">Νεότερα</option>
       <option value="upcoming">Προσεχώς</option>
@@ -440,7 +441,7 @@
   lightboxNext.addEventListener("click", () => showLightbox(lightboxIndex + 1));
   lightbox.addEventListener("click", (e) => { if(e.target === lightbox) lightbox.classList.remove("open"); });
 
-  let state = { search:"", genre:"", platform:"", rating:0, year:"", sort:"popular", offset:0, loading:false };
+  let state = { search:"", genre:"", platform:"", rating:0, year:"", sort:"trending", offset:0, loading:false };
   let requestSeq = 0;
   let activeSearch = "";
   let activePartialMatch = false;
@@ -666,11 +667,11 @@
 
   const clearFiltersBtn = document.getElementById("clearFiltersBtn");
   clearFiltersBtn.addEventListener("click", () => {
-    state.genre = ""; state.platform = ""; state.rating = 0; state.year = ""; state.sort = "popular"; state.offset = 0;
+    state.genre = ""; state.platform = ""; state.rating = 0; state.year = ""; state.sort = "trending"; state.offset = 0;
     genreSelect.value = ""; platformSelect.value = "";
     selectRating(ratingRow.firstElementChild);
     yearSelect.value = "";
-    sortSelect.value = "popular";
+    sortSelect.value = "trending";
     fetchGames(true);
   });
 
@@ -710,6 +711,20 @@
     return clauses.length ? `where ${clauses.join(" & ")};` : "";
   }
 
+  let trendingSnapshot;
+  async function trendingGames(where, offset){
+    if(offset === 0 || !trendingSnapshot){
+      trendingSnapshot = igdb("popularity_primitives", "fields game_id,value; where popularity_type = 1; sort value desc; limit 500;")
+        .then(rows => [...new Set(rows.map(row => row.game_id).filter(Number.isInteger))]);
+    }
+    const ids = await trendingSnapshot;
+    if(!ids.length) return [];
+    const filter = where ? where.slice(0, -1) + " & " : "where ";
+    const games = await igdb("games", `fields name, cover.image_id, aggregated_rating, first_release_date, genres.name, platforms.name; ${filter}id = (${ids.join(",")}); limit 500;`);
+    const byId = new Map(games.map(game => [game.id, game]));
+    return ids.map(id => byId.get(id)).filter(Boolean).slice(offset, offset + PAGE_SIZE);
+  }
+
   async function fetchGames(reset){
     const myRequest = ++requestSeq;
     state.loading = true;
@@ -743,7 +758,9 @@
       let term = reset ? state.search.replace(/["\\]/g, " ").replace(/\s+/g, " ").trim() : activeSearch;
       const fallback = term.replace(/\b(?:remake|remaster|remastered)\b/gi, " ").replace(/\s+/g, " ").trim();
       let partialMatch = !reset && activePartialMatch;
-      let data = await fetchPage(term, partialMatch);
+      let data = !state.search && state.sort === "trending"
+        ? await trendingGames(where, offset)
+        : await fetchPage(term, partialMatch);
       if(myRequest !== requestSeq) return;
       if(reset && data.length === 0 && fallback && fallback !== term){
         term = fallback;
