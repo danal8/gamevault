@@ -714,17 +714,26 @@
 
   async function trendingGames(where, offset){
     if(offset === 0 || !trendingSnapshot){
-      trendingSnapshot = Promise.all([3, 1, 2].map(type =>
+      const now = Math.floor(Date.now() / 1000);
+      const recentStart = now - 60 * 86400;
+      const recentReleases = igdb("games", `fields id; where cover != null & first_release_date >= ${recentStart} & first_release_date <= ${now} & aggregated_rating_count >= 5; sort aggregated_rating_count desc; limit 50;`);
+      const activity = [3, 1, 2].map(type =>
         igdb("popularity_primitives", `fields game_id,value; where popularity_type = ${type}; sort value desc; limit 500;`)
-      )).then(([playing, visits, wanted]) => {
+      );
+      trendingSnapshot = Promise.all([...activity, recentReleases]).then(([playing, visits, wanted, releases]) => {
         const scores = new Map();
-        for(const [rows, weight] of [[playing, 3], [wanted, 1], [visits, 1]]){
-          rows.forEach(({game_id}, rank) => {
-            if(Number.isInteger(game_id)) scores.set(game_id, (scores.get(game_id) || 0) + weight / (20 + rank));
-          });
+        const eligible = new Set(playing.map(row => row.game_id));
+        function add(id, points){
+          if(Number.isInteger(id)) scores.set(id, (scores.get(id) || 0) + points);
         }
-        const active = new Set(playing.map(row => row.game_id));
-        return [...scores.keys()].filter(id => active.has(id)).sort((a, b) => scores.get(b) - scores.get(a)).slice(0, 500);
+        for(const [rows, weight] of [[playing, 3], [wanted, 1], [visits, 1]]){
+          rows.forEach(({game_id}, rank) => add(game_id, weight / (20 + rank)));
+        }
+        releases.forEach(({id}, rank) => {
+          eligible.add(id);
+          add(id, 3 / (20 + rank));
+        });
+        return [...eligible].sort((a, b) => scores.get(b) - scores.get(a)).slice(0, 500);
       });
     }
     const ids = await trendingSnapshot;
