@@ -463,6 +463,7 @@
     return res.json();
   }
 
+  let trendingSnapshot;
   fetchGenres();
   fetchGames(true);
 
@@ -711,7 +712,6 @@
     return clauses.length ? `where ${clauses.join(" & ")};` : "";
   }
 
-  let trendingSnapshot;
   async function trendingGames(where, offset){
     if(offset === 0 || !trendingSnapshot){
       trendingSnapshot = igdb("popularity_primitives", "fields game_id,value; where popularity_type = 1; sort value desc; limit 500;")
