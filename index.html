@@ -714,8 +714,18 @@
 
   async function trendingGames(where, offset){
     if(offset === 0 || !trendingSnapshot){
-      trendingSnapshot = igdb("popularity_primitives", "fields game_id,value; where popularity_type = 1; sort value desc; limit 500;")
-        .then(rows => [...new Set(rows.map(row => row.game_id).filter(Number.isInteger))]);
+      trendingSnapshot = Promise.all([3, 1, 2].map(type =>
+        igdb("popularity_primitives", `fields game_id,value; where popularity_type = ${type}; sort value desc; limit 500;`)
+      )).then(([playing, visits, wanted]) => {
+        const scores = new Map();
+        for(const [rows, weight] of [[playing, 3], [wanted, 1], [visits, 1]]){
+          rows.forEach(({game_id}, rank) => {
+            if(Number.isInteger(game_id)) scores.set(game_id, (scores.get(game_id) || 0) + weight / (20 + rank));
+          });
+        }
+        const active = new Set(playing.map(row => row.game_id));
+        return [...scores.keys()].filter(id => active.has(id)).sort((a, b) => scores.get(b) - scores.get(a)).slice(0, 500);
+      });
     }
     const ids = await trendingSnapshot;
     if(!ids.length) return [];
